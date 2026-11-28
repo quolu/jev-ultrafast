@@ -1,7 +1,9 @@
 """Offline contracts for a dynamic operation/target policy. No paid APIs."""
 
 import json
+import os
 import shlex
+import subprocess
 import sys
 import time
 from copy import deepcopy
@@ -527,7 +529,8 @@ def test_duplicate_radio_labels_keep_submission_tokens_in_the_request(monkeypatc
 
 
 def command_for(script):
-    return f"{sys.executable} -c {shlex.quote(script)}"
+    args = [sys.executable, "-c", script]
+    return subprocess.list2cmdline(args) if os.name == "nt" else shlex.join(args)
 
 
 def test_command_receives_the_body_and_returns_json(monkeypatch):
