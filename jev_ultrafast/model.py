@@ -18,7 +18,8 @@ CLIENT = httpx.Client(http2=True, timeout=25)
 def run_command(command, body):
     """Send the request through a caller-supplied command (body on stdin, JSON on stdout) so no key sits here."""
     try:
-        done = subprocess.run(shlex.split(command), input=json.dumps(body), capture_output=True, text=True, timeout=45)
+        args = command if os.name == "nt" else shlex.split(command)  # Windows takes the command line as one string
+        done = subprocess.run(args, input=json.dumps(body), capture_output=True, text=True, timeout=45)
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
         raise RuntimeError(f"Model command failed ({type(exc).__name__}); no action executed.") from None
     if done.returncode:
