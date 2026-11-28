@@ -1,6 +1,8 @@
 """Offline contracts for a dynamic operation/target policy. No paid APIs."""
 
 import json
+import shlex
+import sys
 import time
 from copy import deepcopy
 from unittest.mock import Mock
@@ -122,7 +124,7 @@ def test_nested_scroll_region_is_a_named_operation_control():
 def test_all_heads_are_one_request_and_only_matching_head_executes(monkeypatch):
     calls = []
 
-    def post(_url, _key, body):
+    def post(_url, _key, body, _command=None):
         calls.append(body)
         return {
             "model": "test",
@@ -142,7 +144,7 @@ def test_all_heads_are_one_request_and_only_matching_head_executes(monkeypatch):
 
 
 def test_click_cannot_consume_a_text_target(monkeypatch):
-    def post(_url, _key, body):
+    def post(_url, _key, body, _command=None):
         return {
             "model": "test",
             "answers": {
@@ -165,7 +167,7 @@ def test_target_head_receives_control_state_and_full_next_step_rules(monkeypatch
         "role": "checkbox", "checked": "true", "selected": False,
     })
 
-    def post(_url, _key, body):
+    def post(_url, _key, body, _command=None):
         questions = body["questions"]
         target = questions["click_target"]
         assert target["criteria"]["1"]["checked"] == "true"
@@ -477,7 +479,7 @@ def test_two_actions_and_done_use_three_selection_requests_without_extra_waits(r
     calls = []
     operations = iter(["CLICK", "CLICK", "DONE"])
 
-    def respond(_url, _key, body):
+    def respond(_url, _key, body, _command=None):
         calls.append(body)
         operation = next(operations)
         questions = body["questions"]
@@ -509,7 +511,7 @@ def test_duplicate_radio_labels_keep_submission_tokens_in_the_request(monkeypatc
         for index, token in enumerate(['one', 'two'], start=1)
     ]
 
-    def respond(_url, _key, body):
+    def respond(_url, _key, body, _command=None):
         elements = body['state']['elements']
         assert [e['submission_value'] for e in elements] == ['one', 'two']
         criteria = body['questions']['click_target']['criteria']
@@ -522,3 +524,39 @@ def test_duplicate_radio_labels_keep_submission_tokens_in_the_request(monkeypatc
     monkeypatch.setenv('TYPESAFE_API_KEY', 'fixture')
     monkeypatch.setattr(model, 'post_json', respond)
     assert model.choose(state, 'Select token two', [])['choice'] == 'radio_2'
+
+
+def command_for(script):
+    return f"{sys.executable} -c {shlex.quote(script)}"
+
+
+def test_command_receives_the_body_and_returns_json(monkeypatch):
+    post = Mock()
+    monkeypatch.setattr(model.CLIENT, "post", post)
+    command = command_for("import json,sys; print(json.dumps({'echo': json.load(sys.stdin)}))")
+    assert model.post_json("https://example.test", None, {"a": 1}, command) == {"echo": {"a": 1}}
+    post.assert_not_called()
+
+
+@pytest.mark.parametrize("script,expected", [
+    ("import sys; sys.exit(22)", "exited 22"),
+    ("print('not json')", "no JSON"),
+])
+def test_command_failures_do_not_echo_output(script, expected):
+    with pytest.raises(RuntimeError, match=expected):
+        model.post_json("https://example.test", None, {}, command_for(script))
+
+
+def test_text_helper_runs_through_its_command_without_a_key(monkeypatch):
+    monkeypatch.delenv("TEXT_MODEL_API_KEY", raising=False)
+    content = json.dumps({"text": "hello"})
+    script = f"import json; print(json.dumps({{'choices': [{{'message': {{'content': {content!r}}}}}]}}))"
+    monkeypatch.setenv("TEXT_MODEL_COMMAND", command_for(script))
+    assert model.field_text({"goal": "g"})[0] == "hello"
+
+
+def test_text_helper_still_needs_a_key_or_a_command(monkeypatch):
+    monkeypatch.delenv("TEXT_MODEL_API_KEY", raising=False)
+    monkeypatch.delenv("TEXT_MODEL_COMMAND", raising=False)
+    with pytest.raises(ValueError, match="TEXT_MODEL_API_KEY or TEXT_MODEL_COMMAND"):
+        model.field_text({"goal": "g"})

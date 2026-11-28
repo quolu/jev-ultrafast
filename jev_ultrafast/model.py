@@ -4,6 +4,8 @@ import json
 import math
 import os
 import re
+import shlex
+import subprocess
 import time
 
 import httpx
@@ -13,7 +15,24 @@ from .questions import NEXT_ACTION, TARGET, TEXT_VALUE
 CLIENT = httpx.Client(http2=True, timeout=25)
 
 
-def post_json(url, key, body):
+def run_command(command, body):
+    """Send the request through a caller-supplied command (body on stdin, JSON on stdout) so no key sits here."""
+    try:
+        done = subprocess.run(shlex.split(command), input=json.dumps(body), capture_output=True, text=True, timeout=45)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise RuntimeError(f"Model command failed ({type(exc).__name__}); no action executed.") from None
+    if done.returncode:
+        raise RuntimeError(f"Model command exited {done.returncode}; no action executed.")
+    try:
+        return json.loads(done.stdout)
+    except ValueError:
+        raise RuntimeError("Model command returned no JSON; no action executed.") from None
+
+
+def post_json(url, key, body, command=None):
+    if command:
+        # shortcut: no 429/503 retry through a command (only an exit code comes back), upgrade if needed.
+        return run_command(command, body)
     for attempt in range(3):
         try:
             response = CLIENT.post(url, json=body, headers={"Authorization": f"Bearer {key}"})
@@ -141,7 +160,9 @@ def choose(state, goal, history):
         "questions": questions,
     }
     started = time.perf_counter()
-    result = post_json("https://api.typesafe.ai/v1/systemone", os.environ["TYPESAFE_API_KEY"], body)
+    command = os.environ.get("TYPESAFE_ANSWER_COMMAND")
+    key = None if command else os.environ["TYPESAFE_API_KEY"]
+    result = post_json("https://api.typesafe.ai/v1/systemone", key, body, command)
     operation_answer = validate_choice(result["answers"].get("operation", {}), operations)
     operation = operation_answer["choice"]
     target = None
@@ -184,8 +205,9 @@ def field_context(goal, action, page, history):
 
 def field_text(context):
     key = os.environ.get("TEXT_MODEL_API_KEY")
-    if not key:
-        raise ValueError("TYPE_TEXT needs TEXT_MODEL_API_KEY; no text is hardcoded or guessed by the executor.")
+    command = os.environ.get("TEXT_MODEL_COMMAND")
+    if not (key or command):
+        raise ValueError("TYPE_TEXT needs TEXT_MODEL_API_KEY or TEXT_MODEL_COMMAND; no text is guessed.")
     base = os.environ.get("TEXT_MODEL_BASE_URL", "https://api.deepseek.com/v1").rstrip("/")
     model = os.environ.get("TEXT_MODEL", "deepseek-chat")
     reasoning = {"thinking": {"type": "disabled"}} if "api.deepseek.com/" in base else {"reasoning": {"effort": "low"}}
@@ -208,6 +230,7 @@ def field_text(context):
                 },
             ],
         },
+        command,
     )
     try:
         output = json.loads(result["choices"][0]["message"]["content"])
