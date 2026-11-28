@@ -58,12 +58,15 @@ cd jev-ultrafast
 uv sync
 cp .env.example .env
 # Add TYPESAFE_API_KEY and TEXT_MODEL_API_KEY.
+# To keep keys out of this process, set TYPESAFE_ANSWER_COMMAND and TEXT_MODEL_COMMAND instead (see below).
 uv run jev
 ```
 
 Open **http://127.0.0.1:8766** and click **Start demo → Run automatically**. The inspector shows numbered elements, operation probabilities, target probabilities, and executed actions. **Choose next** pauses before execution.
 
 Chrome connects through [Browser Harness](https://github.com/browser-use/browser-harness), installed by `uv sync`. Run `uv run browser-harness --doctor` if it needs connecting. Allow remote debugging in Chrome when prompted.
+
+Either call can run through a command instead of a key: `TYPESAFE_ANSWER_COMMAND` and `TEXT_MODEL_COMMAND` receive the request JSON on stdin and print the response JSON on stdout, so a credential broker can hold the key. The command wins when both are set; a non-zero exit fails the call.
 
 `TEXT_MODEL_API_KEY` is an OpenRouter key in the example configuration. The current demo uses `inception/mercury-2.5` with reasoning disabled. Gemini, GLM, and DeepSeek can also use the OpenAI-compatible text helper; configure the appropriate model, endpoint, and reasoning setting.
 
