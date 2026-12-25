@@ -6,7 +6,7 @@ readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
-    "browser-harness @ git+https://github.com/quolu/browser-harness.git@9efaa617eca9efa0ca4d29766a72c31d387cf946",
+    "browser-harness @ git+https://github.com/quolu/browser-harness.git@3b21f27c66ed72e819b0137065d6532ed7cb33e4",
     "httpx[http2]>=0.28,<1",
 ]
 
@@ -21,7 +21,7 @@ build-backend = "hatchling.build"
 allow-direct-references = true
 
 [dependency-groups]
-dev = ["pytest>=8.4,<9", "ruff>=0.14,<1", "pillow>=11,<13"]
+dev = ["pytest>=8.4,<9", "ruff>=0.14,<1", "pillow>=11,<14"]
 
 [tool.ruff]
 line-length = 120
